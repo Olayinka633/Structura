@@ -1,9 +1,8 @@
 -- ============================================================================
--- STRUCTURA — Production Supabase PostgreSQL Schema & Row-Level Security (RLS)
--- Run this in your Supabase SQL Editor to enable full cloud backend persistence.
+-- STRUCTURA — Production Supabase PostgreSQL Schema & Hardened RLS Policies
+-- Applied directly to Supabase project: structura (eotmytwgpkgqdsbzxoav)
 -- ============================================================================
 
--- Enable UUID generation
 create extension if not exists "pgcrypto";
 
 -- 1. User Profiles (extends auth.users)
@@ -23,9 +22,15 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles enable row level security;
-create policy "Users can view own profile" on public.profiles for select using (auth.uid() = id);
-create policy "Users can update own profile" on public.profiles for update using (auth.uid() = id);
-create policy "Users can insert own profile" on public.profiles for insert with check (auth.uid() = id);
+drop policy if exists "Users can view own profile" on public.profiles;
+drop policy if exists "Users can update own profile" on public.profiles;
+drop policy if exists "Users can insert own profile" on public.profiles;
+create policy "Users can view own profile" on public.profiles
+  for select to authenticated using ((select auth.uid()) = id);
+create policy "Users can insert own profile" on public.profiles
+  for insert to authenticated with check ((select auth.uid()) = id);
+create policy "Users can update own profile" on public.profiles
+  for update to authenticated using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
 -- 2. Projects
 create table if not exists public.projects (
@@ -37,8 +42,8 @@ create table if not exists public.projects (
   project_type text not null default 'Residential Building',
   status text not null default 'Planning' check (status in ('Planning', 'In Progress', 'On Hold', 'Completed')),
   progress integer not null default 0 check (progress >= 0 and progress <= 100),
-  budget numeric(18, 2) not null default 0,
-  estimated_cost numeric(18, 2) not null default 0,
+  budget numeric(18, 2) not null default 0 check (budget >= 0),
+  estimated_cost numeric(18, 2) not null default 0 check (estimated_cost >= 0),
   start_date date,
   target_end_date date,
   description text default '',
@@ -47,8 +52,17 @@ create table if not exists public.projects (
   updated_at timestamptz not null default now()
 );
 
+create index if not exists idx_projects_user_id on public.projects (user_id);
 alter table public.projects enable row level security;
-create policy "Users manage own projects" on public.projects for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage own projects" on public.projects;
+create policy "Users select own projects" on public.projects
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own projects" on public.projects
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own projects" on public.projects
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own projects" on public.projects
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- 3. Project Expenses
 create table if not exists public.project_expenses (
@@ -63,8 +77,18 @@ create table if not exists public.project_expenses (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_expenses_user_id on public.project_expenses (user_id);
+create index if not exists idx_expenses_project_id on public.project_expenses (project_id);
 alter table public.project_expenses enable row level security;
-create policy "Users manage own expenses" on public.project_expenses for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage own expenses" on public.project_expenses;
+create policy "Users select own expenses" on public.project_expenses
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own expenses" on public.project_expenses
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own expenses" on public.project_expenses
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own expenses" on public.project_expenses
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- 4. Cost Estimates
 create table if not exists public.estimates (
@@ -84,8 +108,18 @@ create table if not exists public.estimates (
   updated_at timestamptz not null default now()
 );
 
+create index if not exists idx_estimates_user_id on public.estimates (user_id);
+create index if not exists idx_estimates_project_id on public.estimates (project_id);
 alter table public.estimates enable row level security;
-create policy "Users manage own estimates" on public.estimates for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage own estimates" on public.estimates;
+create policy "Users select own estimates" on public.estimates
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own estimates" on public.estimates
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own estimates" on public.estimates
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own estimates" on public.estimates
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- 5. Calculation History
 create table if not exists public.calculations (
@@ -100,10 +134,19 @@ create table if not exists public.calculations (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_calculations_user_id on public.calculations (user_id);
 alter table public.calculations enable row level security;
-create policy "Users manage own calculations" on public.calculations for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage own calculations" on public.calculations;
+create policy "Users select own calculations" on public.calculations
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own calculations" on public.calculations
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own calculations" on public.calculations
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own calculations" on public.calculations
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
--- 6. Material Prices (User entries + verified supplier integration ready)
+-- 6. Material Prices (User entries + sample/verified references)
 create table if not exists public.material_prices (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users (id) on delete cascade,
@@ -119,11 +162,23 @@ create table if not exists public.material_prices (
   updated_at timestamptz not null default now()
 );
 
+create index if not exists idx_material_prices_user_id on public.material_prices (user_id);
+create index if not exists idx_material_prices_category on public.material_prices (category);
 alter table public.material_prices enable row level security;
-create policy "Users read sample or own prices" on public.material_prices
-  for select using (is_sample = true or is_verified = true or auth.uid() = user_id);
-create policy "Users manage own prices" on public.material_prices
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users read sample or own prices" on public.material_prices;
+drop policy if exists "Users manage own prices" on public.material_prices;
+drop policy if exists "Public read sample or verified prices" on public.material_prices;
+drop policy if exists "Users read own prices" on public.material_prices;
+create policy "Anon read sample or verified prices" on public.material_prices
+  for select to anon using (is_sample = true or is_verified = true);
+create policy "Authenticated read accessible prices" on public.material_prices
+  for select to authenticated using (is_sample = true or is_verified = true or (select auth.uid()) = user_id);
+create policy "Users insert own prices" on public.material_prices
+  for insert to authenticated with check ((select auth.uid()) = user_id and is_sample = false and is_verified = false);
+create policy "Users update own prices" on public.material_prices
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id and is_sample = false and is_verified = false);
+create policy "Users delete own prices" on public.material_prices
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- 7. Notifications & Activity Log
 create table if not exists public.activities (
@@ -136,8 +191,17 @@ create table if not exists public.activities (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_activities_user_id on public.activities (user_id);
 alter table public.activities enable row level security;
-create policy "Users manage own activities" on public.activities for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage own activities" on public.activities;
+create policy "Users select own activities" on public.activities
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own activities" on public.activities
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own activities" on public.activities
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own activities" on public.activities
+  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- 8. Feedback Submissions
 create table if not exists public.feedback (
@@ -151,8 +215,12 @@ create table if not exists public.feedback (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_feedback_user_id on public.feedback (user_id);
 alter table public.feedback enable row level security;
-create policy "Authenticated users can submit feedback" on public.feedback
-  for insert with check (true);
+drop policy if exists "Authenticated users can submit feedback" on public.feedback;
+drop policy if exists "Users view own feedback" on public.feedback;
+create policy "Users submit feedback" on public.feedback
+  for insert to anon, authenticated
+  with check (user_id is null or (select auth.uid()) = user_id);
 create policy "Users view own feedback" on public.feedback
-  for select using (auth.uid() = user_id);
+  for select to authenticated using ((select auth.uid()) = user_id);
